@@ -1,0 +1,738 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import { SEED_VERBS, ALPHABET_WITH_NAMES, type VerbEntry } from "./verbData";
+import {
+  conjugate,
+  deriveQad,
+  guessPresentStem,
+  PERSONS,
+  IMP_PERSONS,
+  TABS,
+  type AllTenses,
+} from "./conjugation";
+
+const STORAGE_KEY = "kurdishConjugator.verbs.v3";
+
+function loadVerbs(): VerbEntry[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (_e) {
+    /* ignore */
+  }
+  const copy = JSON.parse(JSON.stringify(SEED_VERBS));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(copy));
+  return copy;
+}
+
+function saveVerbs(list: VerbEntry[]) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+}
+
+type Page = "home" | "alphabet" | "about";
+type TabId = "nzik" | "dur" | "bardewam" | "tawaw" | "subj" | "imperative";
+
+export default function App() {
+  const [verbs, setVerbs] = useState<VerbEntry[]>(loadVerbs);
+  const [page, setPage] = useState<Page>("home");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [tab, setTab] = useState<TabId>("nzik");
+  const [infinitive, setInfinitive] = useState("نووسین");
+  const [presentStem, setPresentStem] = useState("نووس");
+  const [qad, setQad] = useState("نووسی");
+  const [transitive, setTransitive] = useState(true);
+  const [editingIndex, setEditingIndex] = useState(-1);
+  const [msg, setMsg] = useState("");
+  const [stemTouched, setStemTouched] = useState(false);
+  const [qadTouched, setQadTouched] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const msgTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showMsg = useCallback((text: string) => {
+    setMsg(text);
+    if (msgTimeout.current) clearTimeout(msgTimeout.current);
+    msgTimeout.current = setTimeout(() => setMsg(""), 2200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (msgTimeout.current) clearTimeout(msgTimeout.current);
+    };
+  }, []);
+
+  // Conjugate current verb
+  const tenses: AllTenses = conjugate(presentStem, qad, transitive);
+  const active = tenses[tab];
+  const persons = active.full ? PERSONS : IMP_PERSONS;
+
+  // Handle infinitive change
+  const handleInfChange = (val: string) => {
+    setInfinitive(val);
+    if (!stemTouched) setPresentStem(guessPresentStem(val));
+    if (!qadTouched) setQad(deriveQad(val));
+  };
+
+  // Verb picker change
+  const handlePickerChange = (idx: number) => {
+    if (idx < 0) {
+      setEditingIndex(-1);
+      setStemTouched(false);
+      setQadTouched(false);
+      return;
+    }
+    const verb = verbs[idx];
+    if (!verb) return;
+    setInfinitive(verb.infinitive);
+    setPresentStem(verb.presentStem);
+    setQad(verb.qad);
+    setTransitive(verb.transitive);
+    setEditingIndex(idx);
+    setStemTouched(false);
+    setQadTouched(false);
+  };
+
+  // Save verb
+  const handleSave = () => {
+    const inf = infinitive.trim();
+    const ps = presentStem.trim();
+    const q = qad.trim();
+    if (!inf || !ps || !q) return;
+
+    const entry: VerbEntry = {
+      infinitive: inf,
+      presentStem: ps,
+      qad: q,
+      transitive,
+    };
+
+    const newVerbs = [...verbs];
+
+    if (editingIndex >= 0) {
+      newVerbs[editingIndex] = entry;
+      setVerbs(newVerbs);
+      saveVerbs(newVerbs);
+      showMsg("نوێ کرایەوە ✓");
+      return;
+    }
+
+    const dupIndex = newVerbs.findIndex((v) => v.infinitive === inf);
+    if (dupIndex >= 0) {
+      newVerbs[dupIndex] = entry;
+      setVerbs(newVerbs);
+      saveVerbs(newVerbs);
+      setEditingIndex(dupIndex);
+      showMsg("ئەم چاوگە پێشتر هەبوو، نوێ کرایەوە ✓");
+      return;
+    }
+
+    newVerbs.push(entry);
+    setVerbs(newVerbs);
+    saveVerbs(newVerbs);
+    setEditingIndex(newVerbs.length - 1);
+    showMsg("زیاد کرا ✓");
+  };
+
+  // Delete verb
+  const handleDelete = () => {
+    if (editingIndex < 0) return;
+    const newVerbs = [...verbs];
+    newVerbs.splice(editingIndex, 1);
+    setVerbs(newVerbs);
+    saveVerbs(newVerbs);
+    setEditingIndex(-1);
+    showMsg("سڕایەوە ✓");
+  };
+
+  // Filter verbs for picker
+  const filteredVerbs = searchQuery
+    ? verbs.filter((v) => v.infinitive.includes(searchQuery))
+    : verbs;
+
+  const navigateTo = (p: Page) => {
+    setPage(p);
+    setMenuOpen(false);
+  };
+
+  return (
+    <div
+      style={{
+        fontFamily: "'Vazirmatn', 'Noto Naskh Arabic', sans-serif",
+        background: "var(--bg)",
+        color: "var(--cream)",
+        minHeight: "100vh",
+        direction: "rtl",
+      }}
+    >
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap');
+        :root {
+          --bg: #12262B;
+          --surface: #1B383F;
+          --surface2: #23454D;
+          --gold: #CBA135;
+          --rust: #B5533C;
+          --cream: #F3ECDD;
+          --muted: #8FAAB0;
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: var(--bg); }
+        .kilim {
+          height: 14px;
+          background:
+            repeating-linear-gradient(135deg, var(--gold) 0 7px, transparent 7px 14px),
+            repeating-linear-gradient(45deg, var(--rust) 0 7px, transparent 7px 14px);
+          background-size: 14px 14px;
+          opacity: 0.85;
+        }
+        .kurdish { font-family: 'Noto Naskh Arabic', serif; }
+        .wrap { max-width: 480px; margin: 0 auto; padding: 18px 16px 40px; }
+        .card {
+          background: var(--surface);
+          border: 1px solid var(--surface2);
+          border-radius: 14px;
+          padding: 12px 14px;
+          margin-bottom: 14px;
+        }
+        label {
+          font-size: 13px;
+          color: var(--muted);
+          display: block;
+          margin-bottom: 6px;
+          font-family: 'Noto Naskh Arabic', serif;
+        }
+        .field {
+          width: 100%;
+          padding: 10px 12px;
+          border-radius: 10px;
+          border: 1px solid var(--surface2);
+          background: var(--surface);
+          color: var(--cream);
+          font-family: 'Noto Naskh Arabic', serif;
+          font-size: 18px;
+          outline: none;
+        }
+        .field:focus {
+          border-color: var(--gold);
+        }
+        select.field { font-size: 16px; }
+        .tabs {
+          display: flex;
+          gap: 8px;
+          overflow-x: auto;
+          padding-bottom: 4px;
+          margin-bottom: 14px;
+          scrollbar-width: none;
+        }
+        .tabs::-webkit-scrollbar { display: none; }
+        .tab-btn {
+          font-family: 'Noto Naskh Arabic', serif;
+          font-size: 15px;
+          padding: 10px 14px;
+          border-radius: 10px;
+          border: 1px solid var(--surface2);
+          background: var(--surface);
+          color: var(--muted);
+          white-space: nowrap;
+          flex: 0 0 auto;
+          cursor: pointer;
+          transition: all 0.15s;
+        }
+        .tab-btn.active {
+          background: var(--gold);
+          color: #1B383F;
+          border-color: var(--gold);
+          font-weight: 700;
+        }
+        .note-text {
+          font-size: 13px;
+          color: var(--muted);
+          line-height: 2;
+          font-family: 'Noto Naskh Arabic', serif;
+        }
+        .note-text b { color: var(--cream); }
+        .alpha-grid {
+          display: grid;
+          grid-template-columns: repeat(4, 1fr);
+          gap: 8px;
+        }
+        .alpha-cell {
+          background: var(--surface);
+          border: 1px solid var(--surface2);
+          border-radius: 10px;
+          text-align: center;
+          padding: 14px 4px 8px;
+          font-family: 'Noto Naskh Arabic', serif;
+        }
+        .alpha-letter {
+          font-size: 28px;
+          color: var(--gold);
+          display: block;
+          margin-bottom: 4px;
+        }
+        .alpha-name {
+          font-size: 11px;
+          color: var(--muted);
+          display: block;
+        }
+        .about-text {
+          font-size: 16px;
+          line-height: 2.1;
+          font-family: 'Noto Naskh Arabic', serif;
+        }
+        .about-text a { color: var(--gold); }
+        .search-input {
+          width: 100%;
+          padding: 8px 12px;
+          border-radius: 10px;
+          border: 1px solid var(--surface2);
+          background: var(--bg);
+          color: var(--cream);
+          font-family: 'Noto Naskh Arabic', serif;
+          font-size: 15px;
+          margin-bottom: 8px;
+          outline: none;
+        }
+        .search-input:focus { border-color: var(--gold); }
+        .verb-list {
+          max-height: 300px;
+          overflow-y: auto;
+          border: 1px solid var(--surface2);
+          border-radius: 10px;
+          background: var(--bg);
+        }
+        .verb-list::-webkit-scrollbar { width: 6px; }
+        .verb-list::-webkit-scrollbar-track { background: var(--surface); border-radius: 10px; }
+        .verb-list::-webkit-scrollbar-thumb { background: var(--surface2); border-radius: 10px; }
+        .verb-item {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          padding: 10px 12px;
+          border-bottom: 1px solid var(--surface2);
+          cursor: pointer;
+          font-family: 'Noto Naskh Arabic', serif;
+          font-size: 16px;
+          color: var(--cream);
+          transition: background 0.1s;
+        }
+        .verb-item:last-child { border-bottom: none; }
+        .verb-item:hover { background: var(--surface2); }
+        .verb-item.selected { background: var(--surface2); color: var(--gold); }
+        .verb-item-type {
+          font-size: 11px;
+          color: var(--muted);
+          background: var(--surface);
+          padding: 2px 8px;
+          border-radius: 6px;
+        }
+        @media (max-width: 400px) {
+          .alpha-grid { grid-template-columns: repeat(3, 1fr); }
+        }
+      `}</style>
+
+      <div className="kilim" />
+      <div className="wrap">
+        {/* Top bar */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+          }}
+        >
+          <div>
+            <h1
+              className="kurdish"
+              style={{
+                fontSize: 26,
+                fontWeight: 700,
+                margin: "6px 0 2px",
+                color: "var(--gold)",
+              }}
+            >
+              ڕەگ-دۆز
+            </h1>
+            <p
+              className="kurdish"
+              style={{
+                fontSize: 13,
+                color: "var(--muted)",
+                margin: "0 0 18px",
+              }}
+            >
+              چاوگێک هەڵبژێرە یان بنووسە، هەموو شێوەکانی ببینە
+            </p>
+          </div>
+          <button
+            onClick={() => setMenuOpen(!menuOpen)}
+            style={{
+              background: "var(--surface)",
+              border: "1px solid var(--surface2)",
+              color: "var(--gold)",
+              fontSize: 22,
+              borderRadius: 10,
+              padding: "6px 12px",
+              cursor: "pointer",
+              marginTop: 8,
+            }}
+          >
+            ☰
+          </button>
+        </div>
+
+        {/* Menu panel */}
+        {menuOpen && (
+          <div
+            style={{
+              position: "absolute",
+              left: 16,
+              right: 16,
+              top: 70,
+              maxWidth: 448,
+              margin: "0 auto",
+              background: "var(--surface)",
+              border: "1px solid var(--surface2)",
+              borderRadius: 14,
+              padding: 8,
+              zIndex: 10,
+            }}
+          >
+            {(
+              [
+                { page: "home" as Page, label: "سەرەتا" },
+                { page: "alphabet" as Page, label: "ئەلفوبێی کوردی" },
+                { page: "about" as Page, label: "دەربارەی ئێمە" },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.page}
+                onClick={() => navigateTo(item.page)}
+                className="kurdish"
+                style={{
+                  display: "block",
+                  width: "100%",
+                  textAlign: "right",
+                  background: "none",
+                  border: "none",
+                  color: "var(--cream)",
+                  fontSize: 17,
+                  padding: "12px 10px",
+                  borderRadius: 10,
+                  cursor: "pointer",
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* ====== HOME PAGE ====== */}
+        {page === "home" && (
+          <>
+            {/* Verb picker with search */}
+            <div className="card">
+              <label>لیستی چاوگەکان ({verbs.length} چاوگ)</label>
+              <input
+                className="search-input"
+                dir="rtl"
+                placeholder="گەڕان بۆ چاوگ..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              <div className="verb-list">
+                <div
+                  className={`verb-item ${editingIndex < 0 ? "selected" : ""}`}
+                  onClick={() => handlePickerChange(-1)}
+                >
+                  — چاوگێک هەڵبژێرە —
+                </div>
+                {filteredVerbs.map((v, i) => {
+                  const realIdx = verbs.indexOf(v);
+                  return (
+                    <div
+                      key={`${v.infinitive}-${i}`}
+                      className={`verb-item ${editingIndex === realIdx ? "selected" : ""}`}
+                      onClick={() => handlePickerChange(realIdx)}
+                    >
+                      <span>{v.infinitive}</span>
+                      <span className="verb-item-type">
+                        {v.transitive ? "تێپەڕ" : "تێنەپەڕ"}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Verb input form */}
+            <div className="card">
+              <label>یان چاوگێکی نوێ بنووسە (نموونە: نووسین)</label>
+              <input
+                className="field"
+                dir="rtl"
+                value={infinitive}
+                onChange={(e) => handleInfChange(e.target.value)}
+                style={{ marginBottom: 12 }}
+              />
+
+              <label>ڕەگی کار (بۆ ئێستا، دانانی و داخوازی)</label>
+              <input
+                className="field"
+                dir="rtl"
+                value={presentStem}
+                onChange={(e) => {
+                  setStemTouched(true);
+                  setPresentStem(e.target.value);
+                }}
+                style={{ marginBottom: 12 }}
+              />
+
+              <label>قەد (بۆ هەموو کاتە ڕابردووەکان)</label>
+              <input
+                className="field"
+                dir="rtl"
+                value={qad}
+                onChange={(e) => {
+                  setQadTouched(true);
+                  setQad(e.target.value);
+                }}
+                style={{ marginBottom: 12 }}
+              />
+
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  className="kurdish"
+                  onClick={() => setTransitive(true)}
+                  style={{
+                    flex: 1,
+                    padding: 9,
+                    borderRadius: 10,
+                    border: `1px solid ${transitive ? "var(--rust)" : "var(--surface2)"}`,
+                    background: transitive ? "var(--rust)" : "var(--surface)",
+                    color: transitive ? "var(--cream)" : "var(--muted)",
+                    fontSize: 15,
+                    cursor: "pointer",
+                  }}
+                >
+                  تێپەڕ
+                </button>
+                <button
+                  className="kurdish"
+                  onClick={() => setTransitive(false)}
+                  style={{
+                    flex: 1,
+                    padding: 9,
+                    borderRadius: 10,
+                    border: `1px solid ${!transitive ? "var(--rust)" : "var(--surface2)"}`,
+                    background: !transitive ? "var(--rust)" : "var(--surface)",
+                    color: !transitive ? "var(--cream)" : "var(--muted)",
+                    fontSize: 15,
+                    cursor: "pointer",
+                  }}
+                >
+                  تێنەپەڕ
+                </button>
+              </div>
+
+              <button
+                className="kurdish"
+                onClick={handleSave}
+                style={{
+                  width: "100%",
+                  padding: 11,
+                  borderRadius: 10,
+                  border: "none",
+                  fontSize: 16,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  marginTop: 10,
+                  background: "var(--gold)",
+                  color: "#1B383F",
+                }}
+              >
+                {editingIndex >= 0 ? "نوێکردنەوەی چاوگ" : "زیادکردنی چاوگ"}
+              </button>
+
+              {editingIndex >= 0 && (
+                <button
+                  className="kurdish"
+                  onClick={handleDelete}
+                  style={{
+                    width: "100%",
+                    padding: 11,
+                    borderRadius: 10,
+                    border: "1px solid var(--rust)",
+                    background: "transparent",
+                    color: "var(--rust)",
+                    fontSize: 16,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    marginTop: 10,
+                  }}
+                >
+                  سڕینەوەی ئەم چاوگە
+                </button>
+              )}
+
+              {msg && (
+                <p
+                  className="kurdish"
+                  style={{
+                    fontSize: 13,
+                    color: "var(--gold)",
+                    margin: "8px 0 0",
+                  }}
+                >
+                  {msg}
+                </p>
+              )}
+            </div>
+
+            {/* Tense tabs */}
+            <div className="tabs" ref={tabsRef}>
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  className={`tab-btn ${t.id === tab ? "active" : ""}`}
+                  onClick={() => setTab(t.id as TabId)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Conjugation rows */}
+            <div>
+              {persons.map((p, i) => (
+                <div className="card" key={i} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <span
+                      className="kurdish"
+                      style={{ color: "var(--gold)", fontSize: 16 }}
+                    >
+                      {p.pronoun}
+                    </span>
+                    <span
+                      style={{ fontSize: 11, color: "var(--muted)" }}
+                      className="kurdish"
+                    >
+                      {p.note}
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      marginTop: 6,
+                    }}
+                  >
+                    <span
+                      className="kurdish"
+                      style={{ fontSize: 19, color: "var(--cream)" }}
+                    >
+                      {active.pos[i]}
+                    </span>
+                    <span
+                      className="kurdish"
+                      style={{ fontSize: 19, color: "#E3A08C" }}
+                    >
+                      {active.neg[i]}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="kilim" style={{ marginTop: 18, marginBottom: 12 }} />
+            <div className="note-text">
+              <b>ڕەگی کار</b> خۆکار لە چاوگ دەردەکرێت (نووسین ← نووس)، بەڵام
+              چاوگە ناڕێکەکان (کردن، هاتن، وتن، دان، بردن، چوون...) پێویستیان بە
+              ڕاستکردنەوەی دەستی هەیە.
+              <br />
+              <br />
+              <b>قەد</b> بنەمای هەموو کاتە ڕابردووەکانە، خۆکار وەک چاوگ بەبێ دوا
+              -ن دروست دەبێت. ئەگەر چاوگەکە ناڕێک بوو یان لە چەند بەشێک پێکهاتبوو،
+              دەتوانیت قەدی خۆت بنووسیت. بۆ چاوگی پێشگردار کە وەک یەک وشە
+              دەنووسرێت (وەک هەڵگرتن)، نیشانەی <b>^</b> دابنێ لەو شوێنەی (دە/نە)
+              دەچێتە ژوورەوە بەبێ بۆشایی: <b>هەڵ^گرت</b> → <b>هەڵدەگرت</b>. بۆ
+              چاوگی وشەدوانی کە لە ڕاستیدا دوو وشەن (وەک خۆشویستن) نیشانەی{" "}
+              <b>+</b> بەکاربێنە تا بۆشاییەک زیاد بێت: <b>خۆش+ویست</b> →{" "}
+              <b>خۆشم دەویست</b>.
+              <br />
+              <br />
+              <b>داخوازی:</b> ئەگەر ڕەگی کار بە یەکێک لەم پیتانە کۆتایی بێت (ا،
+              و، ۆ، ه، ە، ێ)، فۆرمی کەسی دووەمی تاک بەبێ زیادکردنی (ە) دروست
+              دەبێت.
+              <br />
+              <br />
+              <b>تێبینی:</b> هەر چاوگێک لێرە زیاد بکەیت یان بگۆڕیت، تەنها لەسەر
+              هەمان مۆبایلەکەت دەمێنێتەوە — لەگەڵ مۆبایلی کەسانی تر هاوبەش نابێت،
+              چونکە ئەم ئەپە سێرڤەرێکی هاوبەشی نییە.
+            </div>
+          </>
+        )}
+
+        {/* ====== ALPHABET PAGE ====== */}
+        {page === "alphabet" && (
+          <>
+            <p
+              className="kurdish"
+              style={{
+                fontSize: 22,
+                fontWeight: 700,
+                color: "var(--gold)",
+                margin: "6px 0 14px",
+              }}
+            >
+              ئەلفوبێی کوردی
+            </p>
+            <div className="alpha-grid">
+              {ALPHABET_WITH_NAMES.map(([letter, name], i) => (
+                <div className="alpha-cell" key={i}>
+                  <span className="alpha-letter">{letter}</span>
+                  <span className="alpha-name">{name}</span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {/* ====== ABOUT PAGE ====== */}
+        {page === "about" && (
+          <>
+            <p
+              className="kurdish"
+              style={{
+                fontSize: 22,
+                fontWeight: 700,
+                color: "var(--gold)",
+                margin: "6px 0 14px",
+              }}
+            >
+              دەربارەی ئێمە
+            </p>
+            <div className="about-text">
+              ئەم ئەپە لەلایەن د. محەمەد مەجیدەوە، لە زانکۆی گەرمیانەوە گەشەی
+              پێدراوە.
+              <br />
+              <br />
+              بۆ زانیاری و پرسیارکردن پەیوەندی بەم ئیمەیلەوە بکەن:
+              <br />
+              <a href="mailto:Muhammed.majeed@garmian.edu.krd">
+                Muhammed.majeed@garmian.edu.krd
+              </a>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
